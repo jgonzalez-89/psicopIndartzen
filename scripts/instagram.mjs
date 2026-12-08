@@ -213,13 +213,19 @@ const tamNombre = (nombre, base) =>
  * caben unos 45 caracteres por línea y 18 líneas por historia.
  */
 function paginar(parrafos, { porLinea = 45, porPagina = 18 } = {}) {
+  // +1 por el espacio entre párrafos.
+  const lineasDe = (p) => Math.ceil((typeof p === "string" ? p : p.texto).length / porLinea) + 1;
   const paginas = [];
   let actual = [];
   let lineas = 0;
-  for (const parrafo of parrafos) {
-    const texto = typeof parrafo === "string" ? parrafo : parrafo.texto;
-    const suyas = Math.ceil(texto.length / porLinea) + 1; // +1 por el espacio entre párrafos
-    if (lineas + suyas > porPagina && actual.length > 0) {
+  for (const [i, parrafo] of parrafos.entries()) {
+    const suyas = lineasDe(parrafo);
+    // Un subtítulo no cierra página: si no cabe con el párrafo que le sigue,
+    // empieza la siguiente. Antes se movía después, y la página que lo
+    // recibía podía desbordarse y montar el texto sobre el título.
+    const siguiente = parrafo.titulo ? parrafos[i + 1] : undefined;
+    const necesarias = siguiente ? suyas + lineasDe(siguiente) : suyas;
+    if (lineas + necesarias > porPagina && actual.length > 0) {
       paginas.push(actual);
       actual = [];
       lineas = 0;
@@ -746,10 +752,11 @@ const MAX_PAGINAS_CARRUSEL = 19;
 /**
  * Cuerpo de un artículo en párrafos para el carrusel. Cada elemento de lista va
  * aparte y los subtítulos se marcan; un párrafo que no cabe en una página se
- * parte por frases, porque paginar() nunca corta un párrafo.
+ * parte por frases, porque paginar() nunca corta un párrafo. `lineas` es el
+ * tamaño a partir del cual se parte.
  */
-function parrafosDeArticulo(cuerpo) {
-  const maximo = CARRUSEL.porLinea * (CARRUSEL.porPagina - 2);
+function parrafosDeArticulo(cuerpo, lineas = CARRUSEL.porPagina - 2) {
+  const maximo = CARRUSEL.porLinea * lineas;
   const salida = [];
   for (const bloque of cuerpo.replace(/<!--[\s\S]*?-->/g, "").split(/\n{2,}/)) {
     const lineas = bloque.trim().split("\n");
@@ -778,6 +785,22 @@ function parrafosDeArticulo(cuerpo) {
     }
   }
   return salida;
+}
+
+/**
+ * El cuerpo de un artículo repartido en las páginas de texto del carrusel.
+ * Como paginar() no corta párrafos, con párrafos largos las páginas quedan a
+ * medias (le pasó al de BizkaiPISOC: 20 páginas). Si no cabe en un carrusel,
+ * se reparte otra vez partiendo por frases los párrafos de más de 10, 8, 6 o
+ * 4 líneas, hasta que quepa; los artículos que ya caben no cambian.
+ */
+function paginasDeArticulo(cuerpo) {
+  let paginas = [];
+  for (const lineas of [CARRUSEL.porPagina - 2, 10, 8, 6, 4]) {
+    paginas = paginar(parrafosDeArticulo(cuerpo, lineas), CARRUSEL);
+    if (paginas.length <= MAX_PAGINAS_CARRUSEL) break;
+  }
+  return paginas;
 }
 
 /** Página de texto del carrusel de un artículo: se lee sin salir de Instagram. */
@@ -1068,13 +1091,7 @@ async function main() {
       // Desde la app no se llega a la web (las URLs del pie no se pueden pinchar
       // ni copiar), así que el artículo tiene que poder leerse dentro. Un cartel
       // ya se lee entero en su propia imagen: no lleva carrusel.
-      const paginas = cartel ? [] : paginar(parrafosDeArticulo(articulo.cuerpo), CARRUSEL);
-      // Un subtítulo no cierra página: pasa a la siguiente, con su texto.
-      for (let j = 0; j < paginas.length - 1; j++) {
-        while (paginas[j].length > 1 && paginas[j].at(-1).titulo) {
-          paginas[j + 1].unshift(paginas[j].pop());
-        }
-      }
+      const paginas = cartel ? [] : paginasDeArticulo(articulo.cuerpo);
       if (paginas.length > MAX_PAGINAS_CARRUSEL) {
         avisos.push(
           `${lang}/${articulo.slug}: ${paginas.length} páginas de texto, más de las ` +

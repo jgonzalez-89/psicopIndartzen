@@ -42,6 +42,11 @@ const YA_PUBLICADAS = [
   "es/posts/articulos/la-psicologia-en-nuestras-vidas.jpg",
 ];
 
+// Convocatorias con fecha: van las primeras de su cola para que salgan antes
+// del acto. Sin esto, un artículo nuevo las empujaba más allá de su fecha (la
+// invitación del 3 de diciembre llegó a quedar para el 24).
+const URGENTES = ["un-espacio-para-encontrarnos"];
+
 // Los ámbitos de organizaciones y deporte van al final de cada cola: sus textos
 // están pendientes de validación por la candidatura.
 const ORDEN_AMBITOS = ["juridica", "clinica", "educacion", "social", "organizaciones", "deporte"];
@@ -123,6 +128,8 @@ async function main() {
       const [, , tipo, archivo] = pieza.match(/^(\w+)\/posts\/(\w+)\/(.+)\.jpg$/);
       return !hechas.has(clave(lang, tipo, archivo.replace(/^\d+-/, "")));
     });
+    const urgente = (pieza) => URGENTES.some((u) => pieza.endsWith(`-${u}.jpg`));
+    colas[lang] = [...colas[lang].filter(urgente), ...colas[lang].filter((p) => !urgente(p))];
   }
 
   // Alternar idioma publicación a publicación, siguiendo tras la última pasada.
